@@ -117,16 +117,20 @@
         const { initializeApp, getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken,
             getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, query, orderBy, setDoc, getDoc, writeBatch } = window.firebaseModules;
 
-            const firebaseConfig = {
-                apiKey: "AIzaSyDxXfxMdnmCsdjp0mFfKp5ju5trYCuTzCs",
-                authDomain: "gastosfamilia-c1b94.firebaseapp.com",
-                projectId: "gastosfamilia-c1b94",
-                storageBucket: "gastosfamilia-c1b94.firebasestorage.app",
-                messagingSenderId: "162581041508",
-                appId: "1:162581041508:web:a790b6b04afc855978aa71",
-                measurementId: "G-F0BKTMYDP3"};
-                const appId = "mi-app-familia-001"; // Un ID único que tú inventes para separar los datos
-       
+        const firebaseConfig = {
+            apiKey: "AIzaSyDxXfxMdnmCsdjp0mFfKp5ju5trYCuTzCs",
+            authDomain: "gastosfamilia-c1b94.firebaseapp.com",
+            projectId: "gastosfamilia-c1b94",
+            storageBucket: "gastosfamilia-c1b94.firebasestorage.app",
+            messagingSenderId: "162581041508",
+            appId: "1:162581041508:web:a790b6b04afc855978aa71",
+            measurementId: "G-F0BKTMYDP3"
+        };
+        const appId = "mi-app-familia-001"; // Un ID único que tú inventes para separar los datos
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
             
         // --- HELPER FUNCTIONS ---
         const getMonthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
