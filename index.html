@@ -104,6 +104,7 @@
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         .animate-fade-in { animation: fadeIn 0.2s ease-out forwards; }
         .custom-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e"); background-position: right 0.5rem center; background-repeat: no-repeat; background-size: 1.5em 1.5em; padding-right: 2.5rem; -webkit-appearance: none; -moz-appearance: none; appearance: none; }
+        .drag-handle { user-select: none; -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; }
     </style>
 </head>
 <body class="bg-background-light dark:bg-background-dark text-text-main dark:text-white pb-24 transition-colors duration-300">
@@ -161,13 +162,13 @@
 
         // Default Data for First Load
         const DEFAULT_CATEGORIES = [
-            { id: 'c1', name: 'Comida', icon: 'restaurant', color: 'bg-primary text-white shadow-glow', limit: 150000 },
-            { id: 'c2', name: 'Transp.', icon: 'directions_bus', color: 'bg-background-subtle text-text-muted', limit: 50000 },
-            { id: 'c9', name: 'Combustible', icon: 'local_gas_station', color: 'bg-background-subtle text-text-muted', limit: 60000 }, 
-            { id: 'c3', name: 'Súper', icon: 'shopping_cart', color: 'bg-background-subtle text-text-muted', limit: 100000 },
-            { id: 'c5', name: 'Servicios', icon: 'bolt', color: 'bg-background-subtle text-text-muted', limit: 40000 },
-            { id: 'c6', name: 'Ocio', icon: 'movie', color: 'bg-background-subtle text-text-muted', limit: 30000 },
-            { id: 'c7', name: 'Salud', icon: 'health_and_safety', color: 'bg-background-subtle text-text-muted', limit: 20000 },
+            { id: 'c1', name: 'Comida', icon: 'restaurant', color: 'bg-primary text-white shadow-glow', limit: 250000 },
+            { id: 'c2', name: 'Transp.', icon: 'directions_bus', color: 'bg-background-subtle text-text-muted', limit: 250000 },
+            { id: 'c9', name: 'Combustible', icon: 'local_gas_station', color: 'bg-background-subtle text-text-muted', limit: 250000 }, 
+            { id: 'c3', name: 'Súper', icon: 'shopping_cart', color: 'bg-background-subtle text-text-muted', limit: 250000 },
+            { id: 'c5', name: 'Servicios', icon: 'bolt', color: 'bg-background-subtle text-text-muted', limit: 250000 },
+            { id: 'c6', name: 'Ocio', icon: 'movie', color: 'bg-background-subtle text-text-muted', limit: 250000 },
+            { id: 'c7', name: 'Salud', icon: 'health_and_safety', color: 'bg-background-subtle text-text-muted', limit: 250000 },
         ];
 
         const DEFAULT_PAYMENT_METHODS = [
@@ -193,6 +194,128 @@
             const [isDarkMode, setIsDarkMode] = useState(false);
             const [currentDate, setCurrentDate] = useState(new Date());
             const [loading, setLoading] = useState(true);
+            const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+            const [readNotifications, setReadNotifications] = useState(() => {
+                // Cargar notificaciones leídas desde localStorage
+                const stored = localStorage.getItem('readNotifications');
+                return stored ? JSON.parse(stored) : {};
+            });
+            
+            // Marcar notificación como leída
+            const markNotificationAsRead = (notificationId) => {
+                const updated = {
+                    ...readNotifications,
+                    [notificationId]: Date.now()
+                };
+                setReadNotifications(updated);
+                localStorage.setItem('readNotifications', JSON.stringify(updated));
+            };
+            
+            // Marcar todas como leídas
+            const markAllNotificationsAsRead = () => {
+                const updated = {};
+                cardNotifications.forEach(notif => {
+                    updated[notif.id] = Date.now();
+                });
+                setReadNotifications(prev => {
+                    const merged = { ...prev, ...updated };
+                    localStorage.setItem('readNotifications', JSON.stringify(merged));
+                    return merged;
+                });
+            };
+            
+            // Calcular notificaciones de tarjetas
+            const cardNotifications = useMemo(() => {
+                const notifications = [];
+                const today = new Date();
+                const currentDay = today.getDate();
+                const currentMonth = today.getMonth();
+                const currentYear = today.getFullYear();
+                
+                paymentMethods.filter(m => m.type !== 'cash').forEach(card => {
+                    // Notificación: Tarjeta sin configurar
+                    if (!card.closingDay || !card.dueDay) {
+                        notifications.push({
+                            id: `config_${card.id}`,
+                            type: 'config',
+                            priority: 'high',
+                            card: card,
+                            title: 'Configuración pendiente',
+                            message: `La tarjeta ${card.bank} necesita configurar fechas de cierre y vencimiento`,
+                            icon: 'schedule',
+                            color: 'text-yellow-600',
+                            bgColor: 'bg-yellow-50 dark:bg-yellow-900/20',
+                            borderColor: 'border-yellow-200 dark:border-yellow-800'
+                        });
+                        return; // Skip otras validaciones si no está configurada
+                    }
+                    
+                    const closingDay = parseInt(card.closingDay);
+                    const dueDay = parseInt(card.dueDay);
+                    
+                    // Calcular días hasta el cierre
+                    let closingDate = new Date(currentYear, currentMonth, closingDay);
+                    if (closingDay < currentDay) {
+                        closingDate = new Date(currentYear, currentMonth + 1, closingDay);
+                    }
+                    const daysUntilClosing = Math.ceil((closingDate - today) / (1000 * 60 * 60 * 24));
+                    
+                    // Notificación: Cierre próximo (3 días antes)
+                    if (daysUntilClosing >= 0 && daysUntilClosing <= 3) {
+                        notifications.push({
+                            id: `closing_${card.id}`,
+                            type: 'closing',
+                            priority: 'medium',
+                            card: card,
+                            title: 'Cierre próximo',
+                            message: `La tarjeta ${card.bank} cierra ${daysUntilClosing === 0 ? 'HOY' : `en ${daysUntilClosing} día${daysUntilClosing > 1 ? 's' : ''}`}`,
+                            icon: 'event',
+                            color: 'text-blue-600',
+                            bgColor: 'bg-blue-50 dark:bg-blue-900/20',
+                            borderColor: 'border-blue-200 dark:border-blue-800',
+                            daysLeft: daysUntilClosing
+                        });
+                    }
+                    
+                    // Calcular días hasta el vencimiento
+                    let dueDate = new Date(currentYear, currentMonth, dueDay);
+                    if (dueDay < currentDay) {
+                        dueDate = new Date(currentYear, currentMonth + 1, dueDay);
+                    }
+                    const daysUntilDue = Math.ceil((dueDate - today) / (1000 * 60 * 60 * 24));
+                    
+                    // Notificación: Vencimiento próximo (5 días antes)
+                    if (daysUntilDue >= 0 && daysUntilDue <= 5) {
+                        notifications.push({
+                            id: `due_${card.id}`,
+                            type: 'due',
+                            priority: daysUntilDue <= 2 ? 'high' : 'medium',
+                            card: card,
+                            title: 'Vencimiento próximo',
+                            message: `La tarjeta ${card.bank} vence ${daysUntilDue === 0 ? 'HOY' : `en ${daysUntilDue} día${daysUntilDue > 1 ? 's' : ''}`}`,
+                            icon: 'payments',
+                            color: daysUntilDue <= 2 ? 'text-red-600' : 'text-orange-600',
+                            bgColor: daysUntilDue <= 2 ? 'bg-red-50 dark:bg-red-900/20' : 'bg-orange-50 dark:bg-orange-900/20',
+                            borderColor: daysUntilDue <= 2 ? 'border-red-200 dark:border-red-800' : 'border-orange-200 dark:border-orange-800',
+                            daysLeft: daysUntilDue
+                        });
+                    }
+                });
+                
+                // Ordenar por prioridad: high > medium
+                const sorted = notifications.sort((a, b) => {
+                    const priorityOrder = { high: 0, medium: 1 };
+                    return priorityOrder[a.priority] - priorityOrder[b.priority];
+                });
+                
+                // Filtrar notificaciones leídas
+                const oneWeekAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
+                return sorted.filter(notif => {
+                    const readTime = readNotifications[notif.id];
+                    // Mostrar si no se ha leído O si se leyó hace más de 1 semana
+                    return !readTime || readTime < oneWeekAgo;
+                });
+            }, [paymentMethods, readNotifications]);
 
             // Auth & Init
             useEffect(() => {
@@ -215,7 +338,7 @@
                 if (!user) return;
 
                 // Listen to Categories
-                const catUnsub = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'categories'), (snapshot) => {
+                const catUnsub = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'categories'), async (snapshot) => {
                     if (snapshot.empty && loading) {
                         const batch = writeBatch(db);
                         DEFAULT_CATEGORIES.forEach(c => {
@@ -226,6 +349,18 @@
                     } else {
                         const loadedCats = snapshot.docs.map(d => ({id: d.id, ...d.data()}));
                         setCategories(loadedCats);
+                        
+                        // Migración única: actualizar categorías con límite < 250000
+                        const needsUpdate = loadedCats.filter(cat => cat.id !== 'c_add' && cat.limit < 250000);
+                        if (needsUpdate.length > 0) {
+                            const batch = writeBatch(db);
+                            needsUpdate.forEach(cat => {
+                                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'categories', cat.id);
+                                batch.update(docRef, { limit: 250000 });
+                            });
+                            await batch.commit();
+                            console.log(`Actualizadas ${needsUpdate.length} categorías a $250,000`);
+                        }
                     }
                 });
 
@@ -331,6 +466,11 @@
                 await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'payment_methods', id), data);
             };
 
+            const handleDeleteCard = async (id) => {
+                if (!user) return;
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'payment_methods', id));
+            };
+
             const handleUpdateCategoryLimit = async (categoryId, newLimit) => {
                 if (!user) return;
                 await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'categories', categoryId), {
@@ -344,7 +484,7 @@
                     name: name,
                     icon: 'category', 
                     color: 'bg-background-subtle text-text-muted',
-                    limit: 0
+                    limit: 250000
                 };
                 await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'categories'), newCategory);
             };
@@ -379,7 +519,12 @@
                     
                     {activeTab === 'home' && (
                         <>
-                            <Header isDarkMode={isDarkMode} toggleTheme={() => setIsDarkMode(!isDarkMode)} />
+                            <Header 
+                                isDarkMode={isDarkMode} 
+                                toggleTheme={() => setIsDarkMode(!isDarkMode)}
+                                notificationCount={cardNotifications.length}
+                                onNotificationsClick={() => setIsNotificationsOpen(true)}
+                            />
                             <main className="pt-2 animate-fade-in">
                                 <BalanceCard 
                                     total={totalSpend} 
@@ -408,6 +553,7 @@
                             toggleTheme={() => setIsDarkMode(!isDarkMode)} 
                             onAddCard={handleAddCard}
                             onUpdateCard={handleUpdateCard}
+                            onDeleteCard={handleDeleteCard}
                             transactions={transactions}
                         />
                     )}
@@ -457,11 +603,25 @@
                             onAddCategory={handleAddCategory}
                         />
                     )}
+                    
+                    {isNotificationsOpen && (
+                        <NotificationsModal 
+                            notifications={cardNotifications}
+                            onClose={() => setIsNotificationsOpen(false)}
+                            isDarkMode={isDarkMode}
+                            onNavigateToWallet={() => {
+                                setIsNotificationsOpen(false);
+                                setActiveTab('wallet');
+                            }}
+                            onMarkAsRead={markNotificationAsRead}
+                            onMarkAllAsRead={markAllNotificationsAsRead}
+                        />
+                    )}
                 </div>
             );
         }
 
-        const Header = ({ isDarkMode, toggleTheme }) => (
+        const Header = ({ isDarkMode, toggleTheme, notificationCount = 0, onNotificationsClick }) => (
             <header className="sticky top-0 z-30 bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-md px-5 py-4 flex items-center justify-between transition-colors duration-300">
                 <div className="flex items-center gap-1">
                     <h1 className="text-xl font-bold text-text-main dark:text-white">Gastos Familia</h1>
@@ -471,11 +631,138 @@
                     <button onClick={toggleTheme} className="flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all text-charcoal dark:text-white">
                         <span className="material-symbols-outlined text-2xl">{isDarkMode ? 'light_mode' : 'dark_mode'}</span>
                     </button>
-                    <button className="flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all text-charcoal dark:text-white">
+                    <button onClick={onNotificationsClick} className="relative flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all text-charcoal dark:text-white">
                         <span className="material-symbols-outlined text-2xl">notifications</span>
+                        {notificationCount > 0 && (
+                            <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center animate-pulse">
+                                {notificationCount > 9 ? '9+' : notificationCount}
+                            </span>
+                        )}
                     </button>
                 </div>
             </header>
+        );
+
+        const NotificationsModal = ({ notifications, onClose, isDarkMode, onNavigateToWallet, onMarkAsRead, onMarkAllAsRead }) => (
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in" onClick={(e) => e.target === e.currentTarget && onClose()}>
+                <div className="relative w-full h-[75vh] bg-background-light dark:bg-background-dark rounded-t-3xl shadow-2xl flex flex-col overflow-hidden animate-slide-up">
+                    
+                    <div className="flex-shrink-0 pt-3 pb-1 w-full bg-background-light dark:bg-background-dark z-10 rounded-t-3xl">
+                        <div className="mx-auto h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-600"></div>
+                    </div>
+
+                    <header className="flex items-center justify-between px-6 py-4 bg-background-light dark:bg-background-dark border-b border-gray-100 dark:border-gray-800 transition-colors">
+                        <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-2xl text-primary">notifications</span>
+                            <h2 className="text-text-main dark:text-white text-xl font-bold transition-colors">Notificaciones</h2>
+                            {notifications.length > 0 && (
+                                <span className="px-2 py-0.5 bg-red-500 text-white text-xs font-bold rounded-full">
+                                    {notifications.length}
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {notifications.length > 0 && (
+                                <button 
+                                    onClick={() => {
+                                        onMarkAllAsRead();
+                                        onClose();
+                                    }} 
+                                    className="text-xs font-semibold text-primary hover:text-primary-dark transition-colors px-3 py-1.5 rounded-lg hover:bg-primary/10"
+                                >
+                                    Marcar todas leídas
+                                </button>
+                            )}
+                            <button onClick={onClose} className="flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all">
+                                <span className="material-symbols-outlined text-2xl text-text-main dark:text-white">close</span>
+                            </button>
+                        </div>
+                    </header>
+
+                    <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar px-6 pt-4 pb-6">
+                        {notifications.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-16 text-center">
+                                <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-4">
+                                    <span className="material-symbols-outlined text-slate-400 dark:text-slate-600 text-4xl">notifications_off</span>
+                                </div>
+                                <h3 className="text-lg font-bold text-text-main dark:text-white mb-2">Sin notificaciones</h3>
+                                <p className="text-text-muted text-sm max-w-xs">
+                                    No tienes notificaciones pendientes en este momento
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-3">
+                                {notifications.map(notif => (
+                                    <div 
+                                        key={notif.id}
+                                        className={`p-4 rounded-xl border-2 ${notif.bgColor} ${notif.borderColor} transition-all hover:scale-[1.02] cursor-pointer`}
+                                        onClick={() => {
+                                            onMarkAsRead(notif.id);
+                                            onNavigateToWallet();
+                                        }}
+                                    >
+                                        <div className="flex items-start gap-3">
+                                            <div className={`w-10 h-10 rounded-full flex items-center justify-center ${notif.bgColor.replace('50', '100').replace('900/20', '900/40')}`}>
+                                                <span className={`material-symbols-outlined ${notif.color} text-xl`}>{notif.icon}</span>
+                                            </div>
+                                            <div className="flex-1">
+                                                <div className="flex items-center justify-between mb-1">
+                                                    <h3 className={`font-bold text-sm ${notif.color}`}>{notif.title}</h3>
+                                                    {notif.priority === 'high' && (
+                                                        <span className="px-2 py-0.5 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 text-xs font-bold rounded-full">
+                                                            Urgente
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-text-main dark:text-white text-sm mb-2">{notif.message}</p>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-xs text-text-muted">•••• {notif.card.last4}</span>
+                                                    <span className="text-xs text-text-muted">•</span>
+                                                    <span className="text-xs font-mono text-text-muted uppercase">{notif.card.network}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        
+                                        {notif.type !== 'config' && notif.daysLeft !== undefined && (
+                                            <div className="mt-3 flex items-center gap-2">
+                                                <div className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                                    <div 
+                                                        className={`h-full rounded-full transition-all ${
+                                                            notif.daysLeft === 0 ? 'bg-red-500' :
+                                                            notif.daysLeft <= 2 ? 'bg-orange-500' :
+                                                            'bg-blue-500'
+                                                        }`}
+                                                        style={{ width: `${Math.max(10, (notif.daysLeft / 5) * 100)}%` }}
+                                                    ></div>
+                                                </div>
+                                                <span className={`text-xs font-bold ${
+                                                    notif.daysLeft === 0 ? 'text-red-600' :
+                                                    notif.daysLeft <= 2 ? 'text-orange-600' :
+                                                    'text-blue-600'
+                                                }`}>
+                                                    {notif.daysLeft === 0 ? 'HOY' : `${notif.daysLeft}d`}
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    
+                    {notifications.length > 0 && (
+                        <div className="px-6 py-4 bg-background-light dark:bg-background-dark border-t border-gray-100 dark:border-gray-800">
+                            <button 
+                                onClick={onNavigateToWallet}
+                                className="w-full py-3 bg-primary hover:bg-primary-dark text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                            >
+                                <span className="material-symbols-outlined">credit_card</span>
+                                <span>Ir a Mis Tarjetas</span>
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </div>
         );
 
         const BalanceCard = ({ total, limit, percentage, currentDate }) => {
@@ -594,12 +881,76 @@
             );
         };
 
-        const WalletView = ({ methods, isDarkMode, toggleTheme, onAddCard, onUpdateCard, transactions }) => {
+        const WalletView = ({ methods, isDarkMode, toggleTheme, onAddCard, onUpdateCard, onDeleteCard, transactions }) => {
             const [isCardModalOpen, setIsCardModalOpen] = useState(false);
             const [editingCard, setEditingCard] = useState(null);
+            const [selectedCard, setSelectedCard] = useState(null);
+            const [isTransactionsModalOpen, setIsTransactionsModalOpen] = useState(false);
 
             const cards = methods.filter(m => m.type !== 'cash');
             const cash = methods.find(m => m.type === 'cash') || { balance: 0 };
+
+            // Verificar y limpiar fechas vencidas automáticamente
+            useEffect(() => {
+                const checkAndClearExpiredDates = async () => {
+                    const today = new Date();
+                    const currentDay = today.getDate();
+                    const currentMonth = today.getMonth();
+                    const currentYear = today.getFullYear();
+                    
+                    for (const card of cards) {
+                        if (!card.dueDay || !card.closingDay) continue;
+                        
+                        const dueDay = parseInt(card.dueDay);
+                        
+                        // Calcular si ya pasó el vencimiento de este período
+                        let dueDateThisMonth = new Date(currentYear, currentMonth, dueDay);
+                        
+                        // Si el día de vencimiento ya pasó este mes, el siguiente vencimiento es el mes que viene
+                        if (currentDay > dueDay) {
+                            // Ya pasó el vencimiento de este mes, limpiar fechas
+                            await onUpdateCard({
+                                ...card,
+                                closingDay: '',
+                                dueDay: ''
+                            });
+                        }
+                    }
+                };
+                
+                checkAndClearExpiredDates();
+            }, [methods]);
+
+            // Verificar y limpiar fechas vencidas automáticamente
+            useEffect(() => {
+                const checkAndClearExpiredDates = async () => {
+                    const today = new Date();
+                    const currentDay = today.getDate();
+                    const currentMonth = today.getMonth();
+                    const currentYear = today.getFullYear();
+                    
+                    for (const card of cards) {
+                        if (!card.dueDay || !card.closingDay) continue;
+                        
+                        const dueDay = parseInt(card.dueDay);
+                        
+                        // Calcular si ya pasó el vencimiento de este período
+                        let dueDateThisMonth = new Date(currentYear, currentMonth, dueDay);
+                        
+                        // Si el día de vencimiento ya pasó este mes, el siguiente vencimiento es el mes que viene
+                        if (currentDay > dueDay) {
+                            // Ya pasó el vencimiento de este mes, limpiar fechas
+                            await onUpdateCard({
+                                ...card,
+                                closingDay: '',
+                                dueDay: ''
+                            });
+                        }
+                    }
+                };
+                
+                checkAndClearExpiredDates();
+            }, [methods]);
 
             // Calculate Real Balance from Transactions
             const calculateBalance = () => {
@@ -616,7 +967,13 @@
 
             const currentBalance = calculateBalance();
 
-            const handleEditCard = (card) => {
+            const handleViewCardTransactions = (card) => {
+                setSelectedCard(card);
+                setIsTransactionsModalOpen(true);
+            };
+
+            const handleEditCard = (card, e) => {
+                e.stopPropagation();
                 setEditingCard(card);
                 setIsCardModalOpen(true);
             };
@@ -631,19 +988,24 @@
                 setEditingCard(null);
             };
 
+            const handleDeleteCard = (id) => {
+                onDeleteCard(id);
+                setIsCardModalOpen(false);
+                setEditingCard(null);
+            };
+
             return (
                 <div className="animate-fade-in bg-white dark:bg-background-dark min-h-screen pb-20 transition-colors duration-300">
                     <div className="sticky top-0 z-20 bg-background-light dark:bg-background-dark shadow-sm border-b border-gray-100 dark:border-gray-800 transition-colors">
-                        <div className="flex items-center p-6 pb-2 justify-between">
-                            <div className="flex items-center gap-1">
-                                <h2 className="text-text-main dark:text-white text-xl font-bold leading-tight tracking-tight transition-colors">Mi Billetera</h2>
-                            </div>
-                            <div className="flex items-center justify-end gap-2">
-                                <button onClick={toggleTheme} className="flex items-center justify-center rounded-full size-10 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
-                                    <span className="material-symbols-outlined text-[24px]">{isDarkMode ? 'light_mode' : 'dark_mode'}</span>
-                                </button>
-                            </div>
-                        </div>
+                        <header className="flex items-center justify-between px-4 py-3">
+                            <button onClick={() => window.location.reload()} className="flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all text-charcoal dark:text-white">
+                                <span className="material-symbols-outlined text-2xl">arrow_back</span>
+                            </button>
+                            <h1 className="text-lg font-bold tracking-tight text-charcoal dark:text-white transition-colors">Mi Billetera</h1>
+                            <button onClick={toggleTheme} className="flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all text-charcoal dark:text-white">
+                                <span className="material-symbols-outlined text-2xl">{isDarkMode ? 'light_mode' : 'dark_mode'}</span>
+                            </button>
+                        </header>
                     </div>
 
                     <div className="px-6 py-4">
@@ -672,10 +1034,30 @@
                         
                         {/* Horizontal Carousel for Cards */}
                         <div className="flex gap-4 overflow-x-auto no-scrollbar pb-4 -mx-6 px-6">
-                            {cards.map((card) => (
-                                <div key={card.id} className="relative shrink-0 w-[280px] aspect-[1.586/1] rounded-2xl p-5 flex flex-col justify-between shadow-card group overflow-hidden transition-transform active:scale-[0.98]">
+                            {cards.map((card) => {
+                                const needsConfiguration = !card.closingDay || !card.dueDay;
+                                return (
+                                <div key={card.id} onClick={() => needsConfiguration ? handleEditCard(card, { stopPropagation: () => {} }) : handleViewCardTransactions(card)} className="relative shrink-0 w-[280px] aspect-[1.586/1] rounded-2xl p-5 flex flex-col justify-between shadow-card group overflow-hidden transition-transform active:scale-[0.98] cursor-pointer">
                                     <div className={`absolute inset-0 ${card.walletGradient}`}></div>
                                     <div className="absolute inset-0 opacity-20 mix-blend-overlay" style={{backgroundImage: card.walletTexture || ''}}></div>
+                                    
+                                    {/* Badge de configuración necesaria */}
+                                    {needsConfiguration && (
+                                        <div className="absolute top-3 left-3 z-20 px-2 py-1 rounded-full bg-yellow-400/90 backdrop-blur-sm flex items-center gap-1">
+                                            <span className="material-symbols-outlined text-yellow-900 text-[14px]">schedule</span>
+                                            <span className="text-yellow-900 text-[10px] font-bold">Configurar fechas</span>
+                                        </div>
+                                    )}
+                                    
+                                    {/* Edit Button */}
+                                    {!needsConfiguration && (
+                                        <button 
+                                            onClick={(e) => handleEditCard(card, e)}
+                                            className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/30 active:scale-95"
+                                        >
+                                            <span className="material-symbols-outlined text-white text-[18px]">edit</span>
+                                        </button>
+                                    )}
                                     
                                     {/* Card Content */}
                                     <div className="relative z-10 flex justify-between items-start text-white">
@@ -705,16 +1087,11 @@
                                                 </div>
                                                 <p className="text-white font-medium tracking-wide text-xs uppercase">{card.holder}</p>
                                             </div>
-                                            <button 
-                                                onClick={(e) => { e.stopPropagation(); handleEditCard(card); }}
-                                                className="bg-white/20 hover:bg-white/30 p-1.5 rounded-lg backdrop-blur-sm transition-colors text-white"
-                                            >
-                                                <span className="material-symbols-outlined text-[16px]">edit</span>
-                                            </button>
                                         </div>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
 
                             {/* Add Card Button in Carousel */}
                             <button 
@@ -752,14 +1129,164 @@
                         <AddCardModal 
                             onClose={() => setIsCardModalOpen(false)}
                             onSave={handleSaveCard}
+                            onDelete={handleDeleteCard}
                             initialData={editingCard}
+                        />
+                    )}
+
+                    {isTransactionsModalOpen && selectedCard && (
+                        <CardTransactionsModal 
+                            card={selectedCard}
+                            transactions={transactions}
+                            onClose={() => setIsTransactionsModalOpen(false)}
+                            isDarkMode={isDarkMode}
                         />
                     )}
                 </div>
             );
         };
 
-        const AddCardModal = ({ onClose, onSave, initialData }) => {
+        const CardTransactionsModal = ({ card, transactions, onClose, isDarkMode }) => {
+            // Calcular período de cierre
+            const getClosingPeriod = () => {
+                if (!card.closingDay || !card.dueDay) return { start: null, end: null };
+                
+                const today = new Date();
+                const currentMonth = today.getMonth();
+                const currentYear = today.getFullYear();
+                const currentDay = today.getDate();
+                const closingDay = parseInt(card.closingDay);
+                
+                let periodStart, periodEnd;
+                
+                if (currentDay < closingDay) {
+                    // Estamos antes del cierre de este mes
+                    // Período: desde cierre del mes pasado hasta cierre de este mes
+                    periodStart = new Date(currentYear, currentMonth - 1, closingDay);
+                    periodEnd = new Date(currentYear, currentMonth, closingDay);
+                } else {
+                    // Estamos después del cierre de este mes
+                    // Período: desde cierre de este mes hasta cierre del próximo mes
+                    periodStart = new Date(currentYear, currentMonth, closingDay);
+                    periodEnd = new Date(currentYear, currentMonth + 1, closingDay);
+                }
+                
+                return { start: periodStart, end: periodEnd };
+            };
+            
+            const { start: periodStart, end: periodEnd } = getClosingPeriod();
+            
+            // Filtrar transacciones de esta tarjeta en el período
+            const cardTransactions = transactions.filter(tx => {
+                if (tx.paymentMethodId !== card.id) return false;
+                if (!periodStart || !periodEnd) return true; // Si no hay período, mostrar todas
+                
+                const txDate = tx.date;
+                return txDate >= periodStart && txDate < periodEnd;
+            }).sort((a, b) => b.date - a.date);
+            
+            const totalAmount = cardTransactions
+                .filter(tx => tx.type === 'expense')
+                .reduce((sum, tx) => sum + tx.amount, 0);
+            
+            return (
+                <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in" onClick={(e) => e.target === e.currentTarget && onClose()}>
+                    <div className="relative w-full h-[85vh] bg-background-light dark:bg-background-dark rounded-t-3xl shadow-2xl flex flex-col overflow-hidden animate-slide-up">
+                        
+                        <div className="flex-shrink-0 pt-3 pb-1 w-full bg-background-light dark:bg-background-dark z-10 rounded-t-3xl">
+                            <div className="mx-auto h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-600"></div>
+                        </div>
+
+                        <header className="flex items-center justify-between px-6 py-4 bg-background-light dark:bg-background-dark border-b border-gray-100 dark:border-gray-800 transition-colors">
+                            <div className="flex flex-col">
+                                <h2 className="text-text-main dark:text-white text-xl font-bold transition-colors">{card.bank}</h2>
+                                <p className="text-text-muted text-sm">•••• {card.last4}</p>
+                            </div>
+                            <button onClick={onClose} className="flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-200/50 dark:hover:bg-slate-800 active:scale-95 transition-all">
+                                <span className="material-symbols-outlined text-2xl text-text-main dark:text-white">close</span>
+                            </button>
+                        </header>
+
+                        <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar px-6 pt-4 pb-6">
+                            
+                            {/* Mensaje de configuración necesaria */}
+                            {(!card.closingDay || !card.dueDay) ? (
+                                <div className="flex flex-col items-center justify-center py-12 text-center">
+                                    <div className="w-16 h-16 rounded-full bg-yellow-100 dark:bg-yellow-900/30 flex items-center justify-center mb-4">
+                                        <span className="material-symbols-outlined text-yellow-600 dark:text-yellow-400 text-3xl">schedule</span>
+                                    </div>
+                                    <h3 className="text-lg font-bold text-text-main dark:text-white mb-2">Configuración necesaria</h3>
+                                    <p className="text-text-muted text-sm max-w-xs">
+                                        Esta tarjeta necesita configurar las fechas de cierre y vencimiento del nuevo período de facturación.
+                                    </p>
+                                    <button 
+                                        onClick={onClose}
+                                        className="mt-6 px-6 py-3 bg-primary hover:bg-primary-dark text-white font-semibold rounded-xl transition-colors"
+                                    >
+                                        Configurar fechas
+                                    </button>
+                                </div>
+                            ) : (
+                                <>
+                            {/* Resumen del período */}
+                            <div className="mb-6 p-4 rounded-xl bg-slate-50 dark:bg-background-dark-subtle border border-slate-200 dark:border-slate-700 transition-colors">
+                                <div className="flex justify-between items-start mb-3">
+                                    <div>
+                                        <p className="text-xs text-text-muted uppercase tracking-wider mb-1">Período de Cierre</p>
+                                        <p className="text-sm font-bold text-text-main dark:text-white">
+                                            {periodStart && periodEnd ? (
+                                                `${periodStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} - ${periodEnd.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
+                                            ) : 'No configurado'}
+                                        </p>
+                                    </div>
+                                    <div className="text-right">
+                                        <p className="text-xs text-text-muted uppercase tracking-wider mb-1">Total Gastado</p>
+                                        <p className="text-2xl font-bold text-primary dark:text-primary">${totalAmount.toLocaleString()}</p>
+                                    </div>
+                                </div>
+                                {card.dueDay && (
+                                    <p className="text-xs text-text-muted">
+                                        <span className="font-semibold">Vencimiento:</span> {card.dueDay} de {periodEnd ? periodEnd.toLocaleDateString('es-ES', { month: 'long' }) : 'cada mes'}
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Lista de transacciones */}
+                            <div>
+                                <h3 className="text-sm font-bold text-text-main dark:text-white mb-3 uppercase tracking-wider">Movimientos ({cardTransactions.length})</h3>
+                                
+                                {cardTransactions.length === 0 ? (
+                                    <div className="flex flex-col items-center justify-center py-12 text-center">
+                                        <span className="material-symbols-outlined text-6xl text-slate-300 dark:text-slate-700 mb-2">receipt_long</span>
+                                        <p className="text-text-muted text-sm">No hay transacciones en este período</p>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col gap-2">
+                                        {cardTransactions.map(tx => (
+                                            <div key={tx.id} className="flex items-center justify-between p-3 bg-white dark:bg-background-dark-subtle rounded-lg border border-slate-100 dark:border-slate-700/50 transition-colors">
+                                                <div className="flex flex-col">
+                                                    <span className="text-sm font-bold text-text-main dark:text-white">{tx.title}</span>
+                                                    <span className="text-xs text-text-muted">
+                                                        {tx.date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                                    </span>
+                                                </div>
+                                                <span className="text-sm font-bold text-text-main dark:text-white">
+                                                    ${tx.amount.toLocaleString()}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                            </>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const AddCardModal = ({ onClose, onSave, onDelete, initialData }) => {
             const [bank, setBank] = useState(initialData ? initialData.bank : '');
             const [network, setNetwork] = useState(initialData ? initialData.network : 'visa');
             const [type, setType] = useState(initialData ? initialData.type : 'credit');
@@ -768,6 +1295,79 @@
             const [dueDay, setDueDay] = useState(initialData ? initialData.dueDay : '');
             const [holder, setHolder] = useState(initialData ? initialData.holder : '');
             const [selectedGradient, setSelectedGradient] = useState(initialData ? initialData.walletGradient : 'bg-gradient-to-br from-[#1e3a8a] to-[#2b55ee]');
+            
+            // Swipe to dismiss
+            const [dragY, setDragY] = useState(0);
+            const [isDragging, setIsDragging] = useState(false);
+            const isDraggingRef = React.useRef(false);
+            const startY = React.useRef(0);
+            const currentDragY = React.useRef(0);
+            const modalRef = React.useRef(null);
+
+            useEffect(() => {
+                const modal = modalRef.current;
+                if (!modal) return;
+
+                const handleStart = (e) => {
+                    const handle = e.target.closest('.drag-handle');
+                    if (!handle) return;
+                    
+                    // Prevenir comportamiento por defecto (selección de texto, etc)
+                    e.preventDefault();
+                    
+                    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                    startY.current = clientY;
+                    isDraggingRef.current = true;
+                    setIsDragging(true);
+                };
+
+                const handleMove = (e) => {
+                    if (!isDraggingRef.current) return;
+                    
+                    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                    const diff = clientY - startY.current;
+                    
+                    if (diff > 0) {
+                        currentDragY.current = diff;
+                        setDragY(diff);
+                        if (!e.touches) e.preventDefault();
+                    }
+                };
+
+                const handleEnd = () => {
+                    if (!isDraggingRef.current) return;
+                    
+                    isDraggingRef.current = false;
+                    
+                    if (currentDragY.current > 150) {
+                        onClose();
+                    } else {
+                        setDragY(0);
+                        currentDragY.current = 0;
+                    }
+                    
+                    setIsDragging(false);
+                };
+
+                // Touch events (passive: false para permitir preventDefault)
+                modal.addEventListener('touchstart', handleStart, { passive: false });
+                modal.addEventListener('touchmove', handleMove, { passive: false });
+                modal.addEventListener('touchend', handleEnd, { passive: false });
+                
+                // Mouse events
+                modal.addEventListener('mousedown', handleStart);
+                document.addEventListener('mousemove', handleMove);
+                document.addEventListener('mouseup', handleEnd);
+
+                return () => {
+                    modal.removeEventListener('touchstart', handleStart);
+                    modal.removeEventListener('touchmove', handleMove);
+                    modal.removeEventListener('touchend', handleEnd);
+                    modal.removeEventListener('mousedown', handleStart);
+                    document.removeEventListener('mousemove', handleMove);
+                    document.removeEventListener('mouseup', handleEnd);
+                };
+            }, [onClose]);
 
             const gradients = [
                 { name: 'Blue', value: 'bg-gradient-to-br from-[#1e3a8a] to-[#2b55ee]' },
@@ -800,10 +1400,17 @@
             };
 
             return (
-                <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in">
-                    <div className="relative w-full h-[85vh] bg-background-light dark:bg-background-dark rounded-t-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ease-in-out transform translate-y-0 animate-slide-up">
+                <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in" onClick={(e) => e.target === e.currentTarget && onClose()}>
+                    <div 
+                        ref={modalRef}
+                        className="relative w-full h-[85vh] bg-background-light dark:bg-background-dark rounded-t-3xl shadow-2xl flex flex-col overflow-hidden animate-slide-up"
+                        style={{
+                            transform: `translateY(${dragY}px)`,
+                            transition: isDragging ? 'none' : 'transform 0.3s ease-out'
+                        }}
+                    >
                         
-                        <div className="flex-shrink-0 pt-3 pb-1 w-full bg-background-light dark:bg-background-dark z-10 rounded-t-3xl cursor-grab active:cursor-grabbing">
+                        <div className="drag-handle flex-shrink-0 pt-3 pb-1 w-full bg-background-light dark:bg-background-dark z-10 rounded-t-3xl cursor-grab active:cursor-grabbing">
                             <div className="mx-auto h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-600"></div>
                         </div>
 
@@ -884,6 +1491,19 @@
                                     Podrás actualizar estas fechas manualmente cada mes para mantener el control exacto de tus cierres.
                                 </p>
                             </div>
+
+                            {initialData && onDelete && (
+                                <>
+                                    <div className="h-px bg-gray-100 dark:bg-gray-800 my-2"></div>
+                                    <button 
+                                        onClick={() => onDelete(initialData.id)}
+                                        className="w-full p-4 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors border border-red-200 dark:border-red-800 active:scale-[0.98]"
+                                    >
+                                        <span className="material-symbols-outlined text-xl">delete</span>
+                                        Eliminar Tarjeta
+                                    </button>
+                                </>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -1385,34 +2005,61 @@
         };
 
         const HistoryView = ({ onBack, isDarkMode, toggleTheme, transactions, users, categories, onEdit }) => {
-            // ... (HistoryView code remains the same, omitted for brevity as requested to focus on Budget updates, but fully included in final file)
             // State for filters
             const [personFilter, setPersonFilter] = useState('all');
             const [categoryFilter, setCategoryFilter] = useState('all');
-            const [sortOrder, setSortOrder] = useState('date_newest');
+            const [dateFilter, setDateFilter] = useState('all'); // 'all', 'today', 'week', 'month', 'custom'
+            const [customStartDate, setCustomStartDate] = useState('');
+            const [customEndDate, setCustomEndDate] = useState('');
+            const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
 
             // Filtering Logic
             const filteredTransactions = useMemo(() => {
                 let filtered = [...transactions];
 
+                // Filtro por persona
                 if (personFilter !== 'all') {
                     filtered = filtered.filter(t => t.payerId === personFilter);
                 }
 
+                // Filtro por categoría
                 if (categoryFilter !== 'all') {
                     filtered = filtered.filter(t => t.categoryId === categoryFilter);
                 }
 
-                filtered.sort((a, b) => {
-                    if (sortOrder === 'date_newest') return b.date - a.date;
-                    if (sortOrder === 'date_oldest') return a.date - b.date;
-                    if (sortOrder === 'amount_high') return b.amount - a.amount;
-                    if (sortOrder === 'amount_low') return a.amount - b.amount;
-                    return 0;
-                });
+                // Filtro por fecha
+                if (dateFilter !== 'all') {
+                    const now = new Date();
+                    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                    
+                    if (dateFilter === 'today') {
+                        filtered = filtered.filter(t => {
+                            const txDate = new Date(t.date.getFullYear(), t.date.getMonth(), t.date.getDate());
+                            return txDate.getTime() === today.getTime();
+                        });
+                    } else if (dateFilter === 'week') {
+                        const weekAgo = new Date(today);
+                        weekAgo.setDate(weekAgo.getDate() - 7);
+                        filtered = filtered.filter(t => t.date >= weekAgo);
+                    } else if (dateFilter === 'month') {
+                        const monthAgo = new Date(today);
+                        monthAgo.setMonth(monthAgo.getMonth() - 1);
+                        filtered = filtered.filter(t => t.date >= monthAgo);
+                    } else if (dateFilter === 'custom' && customStartDate && customEndDate) {
+                        const [startYear, startMonth, startDay] = customStartDate.split('-').map(Number);
+                        const [endYear, endMonth, endDay] = customEndDate.split('-').map(Number);
+                        const start = new Date(startYear, startMonth - 1, startDay);
+                        const end = new Date(endYear, endMonth - 1, endDay, 23, 59, 59);
+                        
+                        filtered = filtered.filter(t => t.date >= start && t.date <= end);
+                    }
+                }
+
+                // Ordenar por fecha más reciente primero
+                filtered.sort((a, b) => b.date - a.date);
 
                 return filtered;
-            }, [transactions, personFilter, categoryFilter, sortOrder]);
+            }, [transactions, personFilter, categoryFilter, dateFilter, customStartDate, customEndDate]);
 
             const totalSpentFiltered = filteredTransactions.filter(t => t.type === 'expense').reduce((acc, curr) => acc + curr.amount, 0);
             const totalIncomeFiltered = filteredTransactions.filter(t => t.type === 'income').reduce((acc, curr) => acc + curr.amount, 0);
@@ -1444,14 +2091,50 @@
                                 </select>
                             </div>
                             <div className="relative shrink-0">
-                                <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="custom-select h-10 pl-4 pr-10 rounded-full bg-primary text-white border-none text-sm font-semibold shadow-soft shadow-blue-500/30 focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer" style={{backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='white' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`}}>
-                                    <option value="date_newest">Newest First</option>
-                                    <option value="date_oldest">Oldest First</option>
-                                    <option value="amount_high">Highest Amount</option>
-                                    <option value="amount_low">Lowest Amount</option>
+                                <select 
+                                    value={dateFilter} 
+                                    onChange={(e) => {
+                                        setDateFilter(e.target.value);
+                                        setShowCustomDatePicker(e.target.value === 'custom');
+                                    }} 
+                                    className="custom-select h-10 pl-4 pr-10 rounded-full bg-primary text-white border-none text-sm font-semibold shadow-soft shadow-blue-500/30 focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer" 
+                                    style={{backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='white' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`}}
+                                >
+                                    <option value="all">Todo el Tiempo</option>
+                                    <option value="today">Hoy</option>
+                                    <option value="week">Última Semana</option>
+                                    <option value="month">Último Mes</option>
+                                    <option value="custom">Personalizado</option>
                                 </select>
                             </div>
                         </div>
+                        
+                        {/* Selector de fechas personalizado */}
+                        {showCustomDatePicker && (
+                            <div className="px-6 flex flex-col gap-3 pt-2 pb-1">
+                                <div className="flex gap-2 items-center">
+                                    <div className="flex-1">
+                                        <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 block">Desde</label>
+                                        <input 
+                                            type="date" 
+                                            value={customStartDate}
+                                            onChange={(e) => setCustomStartDate(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-slate-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                        />
+                                    </div>
+                                    <div className="flex-1">
+                                        <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1 block">Hasta</label>
+                                        <input 
+                                            type="date" 
+                                            value={customEndDate}
+                                            onChange={(e) => setCustomEndDate(e.target.value)}
+                                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-slate-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                        
                         <div className="px-6 flex justify-between items-end">
                             <div>
                                 <p className="text-xs font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Filtered Spent</p>
@@ -1548,6 +2231,86 @@
             const [isAddingCategory, setIsAddingCategory] = useState(false);
             const [newCategoryName, setNewCategoryName] = useState('');
             
+            // Estados para errores de validación
+            const [errors, setErrors] = useState({
+                amount: '',
+                title: '',
+                date: ''
+            });
+            
+            // Swipe to dismiss
+            const [dragY, setDragY] = useState(0);
+            const [isDragging, setIsDragging] = useState(false);
+            const isDraggingRef = React.useRef(false);
+            const startY = React.useRef(0);
+            const currentDragY = React.useRef(0);
+            const modalRef = React.useRef(null);
+
+            useEffect(() => {
+                const modal = modalRef.current;
+                if (!modal) return;
+
+                const handleStart = (e) => {
+                    const handle = e.target.closest('.drag-handle');
+                    if (!handle) return;
+                    
+                    // Prevenir comportamiento por defecto (selección de texto, etc)
+                    e.preventDefault();
+                    
+                    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                    startY.current = clientY;
+                    isDraggingRef.current = true;
+                    setIsDragging(true);
+                };
+
+                const handleMove = (e) => {
+                    if (!isDraggingRef.current) return;
+                    
+                    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                    const diff = clientY - startY.current;
+                    
+                    if (diff > 0) {
+                        currentDragY.current = diff;
+                        setDragY(diff);
+                        if (!e.touches) e.preventDefault();
+                    }
+                };
+
+                const handleEnd = () => {
+                    if (!isDraggingRef.current) return;
+                    
+                    isDraggingRef.current = false;
+                    
+                    if (currentDragY.current > 150) {
+                        onClose();
+                    } else {
+                        setDragY(0);
+                        currentDragY.current = 0;
+                    }
+                    
+                    setIsDragging(false);
+                };
+
+                // Touch events (passive: false para permitir preventDefault)
+                modal.addEventListener('touchstart', handleStart, { passive: false });
+                modal.addEventListener('touchmove', handleMove, { passive: false });
+                modal.addEventListener('touchend', handleEnd, { passive: false });
+                
+                // Mouse events
+                modal.addEventListener('mousedown', handleStart);
+                document.addEventListener('mousemove', handleMove);
+                document.addEventListener('mouseup', handleEnd);
+
+                return () => {
+                    modal.removeEventListener('touchstart', handleStart);
+                    modal.removeEventListener('touchmove', handleMove);
+                    modal.removeEventListener('touchend', handleEnd);
+                    modal.removeEventListener('mousedown', handleStart);
+                    document.removeEventListener('mousemove', handleMove);
+                    document.removeEventListener('mouseup', handleEnd);
+                };
+            }, [onClose]);
+            
              const formatDateDisplay = (isoString) => {
                 if (!isoString) return 'Select Date';
                 const [year, month, day] = isoString.split('-').map(Number);
@@ -1556,7 +2319,36 @@
             }
 
             const handleSubmit = () => {
-                if (!amount || !title) return;
+                // Validar todos los campos
+                const newErrors = {
+                    amount: '',
+                    title: '',
+                    date: ''
+                };
+
+                let hasErrors = false;
+
+                if (!amount || parseFloat(amount) <= 0) {
+                    newErrors.amount = 'Ingresa un monto válido';
+                    hasErrors = true;
+                }
+
+                if (!title || title.trim() === '') {
+                    newErrors.title = 'Ingresa una descripción';
+                    hasErrors = true;
+                }
+
+                if (!dateStr) {
+                    newErrors.date = 'Selecciona una fecha';
+                    hasErrors = true;
+                }
+
+                setErrors(newErrors);
+
+                // Si hay errores, no continuar
+                if (hasErrors) {
+                    return;
+                }
                 
                 const [year, month, day] = dateStr.split('-').map(Number);
                 const localDate = new Date(year, month - 1, day, 12, 0, 0);
@@ -1593,10 +2385,17 @@
             };
 
             return (
-                <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in">
-                    <div className="relative w-full h-[94vh] bg-background-light dark:bg-background-dark rounded-t-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ease-in-out transform translate-y-0 animate-slide-up">
+                <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/40 backdrop-blur-sm animate-fade-in" onClick={(e) => e.target === e.currentTarget && onClose()}>
+                    <div 
+                        ref={modalRef}
+                        className="relative w-full h-[94vh] bg-background-light dark:bg-background-dark rounded-t-3xl shadow-2xl flex flex-col overflow-hidden animate-slide-up"
+                        style={{
+                            transform: `translateY(${dragY}px)`,
+                            transition: isDragging ? 'none' : 'transform 0.3s ease-out'
+                        }}
+                    >
                         
-                        <div className="flex-shrink-0 pt-3 pb-1 w-full bg-background-light dark:bg-background-dark z-10 rounded-t-3xl cursor-grab active:cursor-grabbing">
+                        <div className="drag-handle flex-shrink-0 pt-3 pb-1 w-full bg-background-light dark:bg-background-dark z-10 rounded-t-3xl cursor-grab active:cursor-grabbing">
                             <div className="mx-auto h-1.5 w-12 rounded-full bg-gray-300 dark:bg-gray-600"></div>
                         </div>
 
@@ -1639,29 +2438,59 @@
                                 <div className="relative flex items-center justify-center">
                                     <span className="text-4xl text-text-main dark:text-white font-bold mr-1 transition-colors">$</span>
                                     <input 
-                                        className="w-48 text-center bg-transparent border-none p-0 text-6xl font-extrabold text-text-main dark:text-white focus:ring-0 placeholder-gray-300 caret-primary outline-none transition-colors" 
+                                        className={`w-48 text-center bg-transparent border-none p-0 text-6xl font-extrabold text-text-main dark:text-white focus:ring-0 placeholder-gray-300 caret-primary outline-none transition-colors ${errors.amount ? 'text-red-500' : ''}`}
                                         inputMode="decimal" 
                                         placeholder="0.00" 
                                         type="number"
                                         value={amount}
-                                        onChange={(e) => setAmount(e.target.value)}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            // Solo permitir números, punto decimal y vacío
+                                            if (value === '' || /^\d*\.?\d*$/.test(value)) {
+                                                setAmount(value);
+                                                // Limpiar error cuando el usuario empiece a escribir
+                                                if (errors.amount) {
+                                                    setErrors({...errors, amount: ''});
+                                                }
+                                            }
+                                        }}
+                                        onKeyPress={(e) => {
+                                            // Prevenir letras y caracteres especiales (excepto punto decimal)
+                                            if (!/[0-9.]/.test(e.key)) {
+                                                e.preventDefault();
+                                            }
+                                        }}
                                         autoFocus
                                     />
                                 </div>
-                                <p className="text-sm text-text-muted mt-2 font-medium">USD</p>
+                                {errors.amount && (
+                                    <p className="text-red-500 text-sm font-medium mt-2">{errors.amount}</p>
+                                )}
+                                {!errors.amount && (
+                                    <p className="text-sm text-text-muted mt-2 font-medium">USD</p>
+                                )}
                             </div>
 
                             <div className="px-6 mb-8">
-                                <div className="flex items-center gap-3 bg-background-subtle dark:bg-background-dark-subtle rounded-2xl p-4 border border-transparent focus-within:border-primary/30 focus-within:ring-4 focus-within:ring-primary/10 transition-all">
+                                <div className={`flex items-center gap-3 bg-background-subtle dark:bg-background-dark-subtle rounded-2xl p-4 border transition-all ${errors.title ? 'border-red-500' : 'border-transparent focus-within:border-primary/30 focus-within:ring-4 focus-within:ring-primary/10'}`}>
                                     <span className="material-symbols-outlined text-text-muted">edit_note</span>
                                     <input 
                                         className="flex-1 bg-transparent border-none focus:ring-0 text-base text-text-main dark:text-white placeholder-text-muted/70 p-0 font-medium outline-none transition-colors" 
                                         placeholder="Add a note or description..." 
                                         type="text"
                                         value={title}
-                                        onChange={(e) => setTitle(e.target.value)}
+                                        onChange={(e) => {
+                                            setTitle(e.target.value);
+                                            // Limpiar error cuando el usuario empiece a escribir
+                                            if (errors.title) {
+                                                setErrors({...errors, title: ''});
+                                            }
+                                        }}
                                     />
                                 </div>
+                                {errors.title && (
+                                    <p className="text-red-500 text-sm font-medium mt-2 px-1">{errors.title}</p>
+                                )}
                             </div>
 
                             <div className="px-6 mb-8">
@@ -1754,7 +2583,7 @@
                                 <div className="flex overflow-x-auto no-scrollbar gap-3 pb-2 -mx-6 px-6">
                                     {methods.map(pm => {
                                         const isSelected = selectedMethod === pm.id;
-                                        const baseClasses = "flex items-center gap-3 pl-2 pr-4 py-2 rounded-xl shrink-0 transition-colors border";
+                                        const baseClasses = "flex items-center gap-3 pl-3 pr-4 py-3 rounded-xl shrink-0 transition-colors border min-w-[180px]";
                                         const activeClasses = "bg-text-main dark:bg-white text-white dark:text-text-main shadow-lg border-transparent";
                                         const inactiveClasses = "bg-white dark:bg-background-dark-subtle border-gray-200 dark:border-gray-700 text-text-main dark:text-gray-300 hover:border-primary/50";
 
@@ -1765,24 +2594,29 @@
                                                 className={`${baseClasses} ${isSelected ? activeClasses : inactiveClasses}`}
                                             >
                                                 {pm.type === 'cash' ? (
-                                                    <div className="size-8 rounded-full bg-white/20 dark:bg-black/10 flex items-center justify-center">
-                                                        <span className="material-symbols-outlined text-sm">payments</span>
+                                                    <div className="size-9 rounded-full bg-emerald-500/20 dark:bg-emerald-500/30 flex items-center justify-center shrink-0">
+                                                        <span className="material-symbols-outlined text-lg text-emerald-600 dark:text-emerald-400">payments</span>
                                                     </div>
                                                 ) : (
-                                                    <div className={`w-10 h-6 rounded flex items-center justify-end px-1 ${pm.color}`}>
-                                                        {pm.type === 'debit' && <div className="size-1.5 rounded-full bg-white/50"></div>}
-                                                        {pm.type === 'credit' && <span className="text-[6px] font-bold text-white uppercase pr-1">Amex</span>}
+                                                    <div className={`w-11 h-7 rounded flex items-center justify-center shrink-0 ${pm.color}`}>
+                                                        {pm.network === 'visa' && <span className="text-[9px] font-bold text-white uppercase tracking-wide">VISA</span>}
+                                                        {pm.network === 'amex' && <span className="text-[8px] font-bold text-white uppercase tracking-wide">AMEX</span>}
                                                     </div>
                                                 )}
                                                 
-                                                <div className="flex flex-col items-start">
-                                                    <span className={`text-xs font-medium ${isSelected ? 'opacity-80' : 'text-text-muted'}`}>
-                                                        {pm.type === 'cash' ? 'Method' : (pm.type === 'debit' ? 'Debit' : 'Credit')}
+                                                <div className="flex flex-col items-start gap-0.5 flex-1 min-w-0">
+                                                    <span className={`text-[10px] font-semibold uppercase tracking-wide ${isSelected ? 'opacity-70' : 'text-text-muted'}`}>
+                                                        {pm.type === 'cash' ? 'Efectivo' : pm.bank}
                                                     </span>
-                                                    <span className="text-sm font-bold leading-none">{pm.name}</span>
+                                                    <span className="text-sm font-bold leading-none truncate w-full">{pm.name}</span>
+                                                    {pm.type !== 'cash' && pm.last4 && (
+                                                        <span className={`text-[10px] font-mono font-medium ${isSelected ? 'opacity-60' : 'text-text-muted'}`}>
+                                                            •••• {pm.last4}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 
-                                                {isSelected && <span className="material-symbols-outlined text-base ml-1">check_circle</span>}
+                                                {isSelected && <span className="material-symbols-outlined text-lg ml-1 shrink-0">check_circle</span>}
                                             </button>
                                         );
                                     })}
@@ -1791,16 +2625,25 @@
 
                             <div className="px-6 mt-6">
                                 <label className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2">Fecha de la transacción</label>
-                                <div className="flex items-center bg-background-subtle dark:bg-background-dark-subtle rounded-2xl p-4 border border-transparent focus-within:border-primary/30 focus-within:ring-4 focus-within:ring-primary/10 transition-all">
+                                <div className={`flex items-center bg-background-subtle dark:bg-background-dark-subtle rounded-2xl p-4 border transition-all ${errors.date ? 'border-red-500' : 'border-transparent focus-within:border-primary/30 focus-within:ring-4 focus-within:ring-primary/10'}`}>
                                     <span className="material-symbols-outlined text-text-muted mr-3">calendar_today</span>
                                     <input 
                                         type="date" 
                                         value={dateStr}
-                                        onChange={(e) => setDateStr(e.target.value)}
+                                        onChange={(e) => {
+                                            setDateStr(e.target.value);
+                                            // Limpiar error cuando el usuario seleccione una fecha
+                                            if (errors.date) {
+                                                setErrors({...errors, date: ''});
+                                            }
+                                        }}
                                         className="flex-1 bg-transparent border-none text-lg font-bold text-text-main dark:text-white placeholder-text-muted/70 p-0 outline-none focus:ring-0"
                                         required
                                     />
                                 </div>
+                                {errors.date && (
+                                    <p className="text-red-500 text-sm font-medium mt-2 px-1">{errors.date}</p>
+                                )}
                             </div>
 
                             {initialData && (
